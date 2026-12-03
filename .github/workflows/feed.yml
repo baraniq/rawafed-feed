@@ -1,33 +1,55 @@
 name: feed
-# يجلب صفحات قنوات روافد العامة من تيليجرام كل 15 دقيقة ويحفظها هنا،
-# لأن t.me محجوب في العراق بينما raw.githubusercontent.com غير محجوب.
+# يجلب صفحات قنوات روافد العامة من تيليجرام كل دقيقة ويحفظها هنا (t.me محجوب في العراق و GitHub غير محجوب).
+# كل تشغيل يدور نحو 14 دقيقة ثم يطلق التشغيل التالي بنفسه، والجدولة الزمنية احتياط لإعادة السلسلة إن انقطعت.
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: feed
+  actions: write
+concurrency:
+  group: feed
+  cancel-in-progress: false
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: fetch channels
-        run: |
-          set -e
-          mkdir -p feed
-          for ch in manshorat_roafed Sadaka_Ta; do
-            curl -fsSL --max-time 30 -A 'Mozilla/5.0' -H 'Accept-Language: ar' "https://t.me/s/$ch" -o "feed/$ch.tmp" || { echo "skip $ch"; continue; }
-            if grep -q 'tgme_widget_message' "feed/$ch.tmp"; then mv "feed/$ch.tmp" "feed/$ch.html"; else rm -f "feed/$ch.tmp"; fi
-          done
-      - name: commit
+      - name: loop
         run: |
           git config user.name 'rawafed-feed'
           git config user.email 'actions@users.noreply.github.com'
-          git add feed
-          git diff --cached --quiet && exit 0
-          git commit -m "feed $(date -u +%FT%TZ)"
-          git push
-          for ch in manshorat_roafed Sadaka_Ta; do curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/feed/$ch.html" >/dev/null || true; done
+          mkdir -p feed
+          # بصمة نص المنشورات فقط (المعرّف + النص) حتى لا تُحفظ نسخة جديدة لمجرد تغيّر عدد المشاهدات
+          cat > /tmp/sig.py <<'PY'
+          import re,sys,hashlib
+          h=open(sys.argv[1],encoding='utf-8',errors='ignore').read()
+          ids=re.findall(r'data-post="([^"]+)"',h)
+          tx=re.findall(r'tgme_widget_message_text[^>]*>(.*?)</div>',h,re.S)
+          print(hashlib.sha1(('|'.join(ids)+'||'+'|'.join(tx)).encode()).hexdigest())
+          PY
+          end=$(( $(date +%s) + 14*60 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            changed=
+            for ch in manshorat_roafed Sadaka_Ta; do
+              curl -fsSL --max-time 25 -A 'Mozilla/5.0' -H 'Accept-Language: ar' "https://t.me/s/$ch?_=$(date +%s)" -o "/tmp/$ch.html" || continue
+              grep -q 'tgme_widget_message' "/tmp/$ch.html" || continue
+              n=$(python3 /tmp/sig.py "/tmp/$ch.html"); o=$(cat "feed/$ch.sig" 2>/dev/null || true)
+              if [ "$n" != "$o" ]; then cp "/tmp/$ch.html" "feed/$ch.html"; echo "$n" > "feed/$ch.sig"; changed="$changed $ch"; fi
+            done
+            if [ -n "$changed" ]; then
+              git add feed
+              git commit -qm "feed $(date -u +%FT%TZ)$changed"
+              for i in 1 2 3; do git pull -q --rebase origin main && git push -q && break; sleep 3; done
+              for ch in $changed; do curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/feed/$ch.html" >/dev/null || true; done
+              echo "updated:$changed"
+            fi
+            sleep 50
+          done
+      - name: next
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run feed.yml -R "$GITHUB_REPOSITORY" --ref main || true
