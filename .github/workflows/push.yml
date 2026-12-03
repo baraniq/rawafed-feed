@@ -1,0 +1,50 @@
+name: push
+# يرسل إشعار Firebase (FCM) لكل منشور إداري جديد إلى موضوع posts، فيصل للمستخدمين والتطبيق مغلق.
+on:
+  push:
+    branches: [main]
+    paths: ['admin/posts.json']
+permissions:
+  contents: read
+concurrency:
+  group: push
+  cancel-in-progress: false
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: send
+        env:
+          FCM_SA: ${{ secrets.FCM_SA }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          pip install -q google-auth requests
+          git show "$BEFORE:admin/posts.json" > /tmp/old.json 2>/dev/null || echo '{"posts":[]}' > /tmp/old.json
+          python3 - <<'PY'
+          import json, os, re, time, requests
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import Request
+          old = {p['id'] for p in json.load(open('/tmp/old.json', encoding='utf-8')).get('posts', [])}
+          new = [p for p in json.load(open('admin/posts.json', encoding='utf-8')).get('posts', [])
+                 if p['id'] not in old and time.time()*1000 - p.get('ts', 0) < 2*86400e3]
+          if not new:
+              print('no new posts'); raise SystemExit
+          info = json.loads(os.environ['FCM_SA'])
+          cr = service_account.Credentials.from_service_account_info(info, scopes=['https://www.googleapis.com/auth/firebase.messaging'])
+          cr.refresh(Request())
+          url = f"https://fcm.googleapis.com/v1/projects/{info['project_id']}/messages:send"
+          for p in new[-3:]:
+              t = re.sub(r'\s+', ' ', p.get('t', '')).strip()
+              body = t[:150] + ('…' if len(t) > 150 else '')
+              msg = {'message': {'topic': 'posts',
+                     'notification': {'title': '📢 منشور جديد من روافد', 'body': body},
+                     'data': {'route': 'posts', 'id': str(p['id'])},
+                     'android': {'priority': 'high', 'notification': {'channel_id': 'rw_posts', 'tag': 'rw-post-' + str(p['id'])}}}}
+              r = requests.post(url, json=msg, headers={'Authorization': 'Bearer ' + cr.token}, timeout=20)
+              print(p['id'], r.status_code, r.text[:200])
+              r.raise_for_status()
+          PY
