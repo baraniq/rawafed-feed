@@ -1,0 +1,33 @@
+name: feed
+# يجلب صفحات قنوات روافد العامة من تيليجرام كل 15 دقيقة ويحفظها هنا،
+# لأن t.me محجوب في العراق بينما raw.githubusercontent.com غير محجوب.
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: feed
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch channels
+        run: |
+          set -e
+          mkdir -p feed
+          for ch in manshorat_roafed Sadaka_Ta; do
+            curl -fsSL --max-time 30 -A 'Mozilla/5.0' -H 'Accept-Language: ar' "https://t.me/s/$ch" -o "feed/$ch.tmp" || { echo "skip $ch"; continue; }
+            if grep -q 'tgme_widget_message' "feed/$ch.tmp"; then mv "feed/$ch.tmp" "feed/$ch.html"; else rm -f "feed/$ch.tmp"; fi
+          done
+      - name: commit
+        run: |
+          git config user.name 'rawafed-feed'
+          git config user.email 'actions@users.noreply.github.com'
+          git add feed
+          git diff --cached --quiet && exit 0
+          git commit -m "feed $(date -u +%FT%TZ)"
+          git push
+          for ch in manshorat_roafed Sadaka_Ta; do curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/feed/$ch.html" >/dev/null || true; done
