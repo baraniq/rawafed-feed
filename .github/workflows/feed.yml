@@ -33,7 +33,7 @@ jobs:
           end=$(( $(date +%s) + 14*60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
             changed=
-            for ch in Sadaka_Ta; do
+            for ch in Sadaka_Ta rawafed_app; do
               curl -fsSL --max-time 25 -A 'Mozilla/5.0' -H 'Accept-Language: ar' "https://t.me/s/$ch?_=$(date +%s)" -o "/tmp/$ch.html" || continue
               grep -q 'tgme_widget_message' "/tmp/$ch.html" || continue
               n=$(python3 /tmp/sig.py "/tmp/$ch.html"); o=$(cat "feed/$ch.sig" 2>/dev/null || true)
