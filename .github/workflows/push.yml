@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
     paths: ['admin/posts.json']
+  workflow_dispatch:
+    inputs:
+      test:
+        description: 'نص إشعار تجريبي'
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -21,6 +26,7 @@ jobs:
         env:
           FCM_SA: ${{ secrets.FCM_SA }}
           BEFORE: ${{ github.event.before }}
+          TEST: ${{ github.event.inputs.test }}
         run: |
           pip install -q google-auth requests
           git show "$BEFORE:admin/posts.json" > /tmp/old.json 2>/dev/null || echo '{"posts":[]}' > /tmp/old.json
@@ -31,6 +37,8 @@ jobs:
           old = {p['id'] for p in json.load(open('/tmp/old.json', encoding='utf-8')).get('posts', [])}
           new = [p for p in json.load(open('admin/posts.json', encoding='utf-8')).get('posts', [])
                  if p['id'] not in old and time.time()*1000 - p.get('ts', 0) < 2*86400e3]
+          if os.environ.get('TEST'):
+              new = [{'id': 'test-%d' % time.time(), 't': os.environ['TEST']}]
           if not new:
               print('no new posts'); raise SystemExit
           info = json.loads(os.environ['FCM_SA'])
