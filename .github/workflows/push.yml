@@ -9,6 +9,12 @@ on:
       test:
         description: 'نص إشعار تجريبي'
         required: false
+      update:
+        description: 'رقم إصدار تحديث جديد (يرسل إشعار تحديث)'
+        required: false
+      notes:
+        description: 'ملاحظات التحديث'
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -27,6 +33,8 @@ jobs:
           FCM_SA: ${{ secrets.FCM_SA }}
           BEFORE: ${{ github.event.before }}
           TEST: ${{ github.event.inputs.test }}
+          UPD: ${{ github.event.inputs.update }}
+          NOTES: ${{ github.event.inputs.notes }}
         run: |
           pip install -q google-auth requests
           git show "$BEFORE:admin/posts.json" > /tmp/old.json 2>/dev/null || echo '{"posts":[]}' > /tmp/old.json
@@ -37,7 +45,9 @@ jobs:
           old = {p['id'] for p in json.load(open('/tmp/old.json', encoding='utf-8')).get('posts', [])}
           new = [p for p in json.load(open('admin/posts.json', encoding='utf-8')).get('posts', [])
                  if p['id'] not in old and time.time()*1000 - p.get('ts', 0) < 2*86400e3]
-          if os.environ.get('TEST'):
+          if os.environ.get('UPD'):
+              new = [{'id': 'v' + os.environ['UPD'], 'upd': 1, 't': os.environ.get('NOTES') or 'اضغط لتنزيل النسخة الجديدة مباشرة، وتبقى بياناتك كما هي.'}]
+          elif os.environ.get('TEST'):
               new = [{'id': 'test-%d' % time.time(), 't': os.environ['TEST']}]
           if not new:
               print('no new posts'); raise SystemExit
@@ -49,8 +59,8 @@ jobs:
               t = re.sub(r'\s+', ' ', p.get('t', '')).strip()
               body = t[:150] + ('…' if len(t) > 150 else '')
               msg = {'message': {'topic': 'posts',
-                     'notification': {'title': '📢 منشور جديد من روافد', 'body': body},
-                     'data': {'route': 'posts', 'id': str(p['id'])},
+                     'notification': {'title': ('⬇️ تحديث جديد لروافد — الإصدار ' + os.environ['UPD']) if p.get('upd') else '📢 منشور جديد من روافد', 'body': body},
+                     'data': {'route': 'update' if p.get('upd') else 'posts', 'id': str(p['id'])},
                      'android': {'priority': 'high', 'notification': {'channel_id': 'rw_posts', 'tag': 'rw-post-' + str(p['id'])}}}}
               r = requests.post(url, json=msg, headers={'Authorization': 'Bearer ' + cr.token}, timeout=20)
               print(p['id'], r.status_code, r.text[:200])
