@@ -51,6 +51,10 @@ jobs:
           oldh = {n['id'] for n in json.load(open('/tmp/oldh.json', encoding='utf-8')).get('notices') or []}
           new += [{'id': n['key'], 't': n.get('t', ''), 'h': n['title']} for n in json.load(open('admin/hadith-edits.json', encoding='utf-8')).get('notices') or []
                   if n['id'] not in oldh and time.time()*1000 - n.get('ts', 0) < 2*86400e3]
+          # تعديل منشور: لا يُرسل إلا إذا طلب المشرف الإشعار به
+          oldn = {n['id'] for n in json.load(open('/tmp/old.json', encoding='utf-8')).get('notices') or []}
+          new += [{'id': n['key'], 't': n.get('t', ''), 'e': n['title']} for n in json.load(open('admin/posts.json', encoding='utf-8')).get('notices') or []
+                  if n['id'] not in oldn and time.time()*1000 - n.get('ts', 0) < 2*86400e3]
           if os.environ.get('UPD'):
               new = [{'id': 'v' + os.environ['UPD'], 'upd': 1, 't': os.environ.get('NOTES') or 'اضغط لتنزيل النسخة الجديدة مباشرة، وتبقى بياناتك كما هي.'}]
           elif os.environ.get('TEST'):
@@ -65,7 +69,7 @@ jobs:
               t = re.sub(r'\s+', ' ', p.get('t', '')).strip()
               body = t[:150] + ('…' if len(t) > 150 else '')
               msg = {'message': {'topic': 'posts',
-                     'notification': {'title': ('⬇️ تحديث جديد لروافد — الإصدار ' + os.environ['UPD']) if p.get('upd') else '🔎 ' + p['h'] if p.get('h') else '📢 منشور جديد من روافد', 'body': body},
+                     'notification': {'title': ('⬇️ تحديث جديد لروافد — الإصدار ' + os.environ['UPD']) if p.get('upd') else '🔎 ' + p['h'] if p.get('h') else '✏️ ' + p['e'] if p.get('e') else '📢 منشور جديد من روافد', 'body': body},
                      'data': {'route': 'update' if p.get('upd') else 'hadith' if p.get('h') else 'posts', 'id': str(p['id'])},
                      'android': {'priority': 'high', 'notification': {'channel_id': 'rw_posts', 'tag': 'rw-post-' + re.sub(r'\W+', '-', str(p['id']))[:60]}}}}
               r = requests.post(url, json=msg, headers={'Authorization': 'Bearer ' + cr.token}, timeout=20)
