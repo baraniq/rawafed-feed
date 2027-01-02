@@ -1,6 +1,13 @@
 {
  "posts": [
   {
+   "id": "mydpw0g7",
+   "ts": 1798851753799,
+   "t": "نصرة للجمهورية ضد أعداء الدين والإنسانية الكيان الصهيوني ...",
+   "cat": "إدارة روافد",
+   "img": "admin/img/mydpw0g7.jpg"
+  },
+  {
    "id": "mydcqv4c",
    "ts": 1798829678604,
    "t": "رابط التحديث الجديد\n\nhttps://github.com/baraniq/rawafed-feed/releases/tag/v8.0.0",
@@ -75,5 +82,5 @@
    "pin": false
   }
  ],
- "rev": 29
+ "rev": 30
 }
